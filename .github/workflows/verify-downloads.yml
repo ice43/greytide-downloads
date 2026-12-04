@@ -1,0 +1,48 @@
+name: Verify public Greytide downloads
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Verify the fixed competition URL five times and the website ZIP once
+        shell: bash
+        env:
+          RELEASE_URL: https://github.com/ice43/qimingxing-studio/releases/download/greytide-prologue-v1.0/Greytide-Prologue-Windows-x64.zip
+          WEBSITE_URL: https://ice43.github.io/greytide-downloads/Greytide-Full-Windows-x64.zip
+          EXPECTED_SHA256: e5d3d3253fb4054765a4b6a1d53240e6225775c81d71bcac8efd16852c1d62f9
+          EXPECTED_BYTES: '664044254'
+        run: |
+          archive="$(mktemp --suffix=.zip)"
+          trap 'rm -f -- "$archive"' EXIT
+          failures=0
+          printf '| Test | Result | Transfer |\n| --- | --- | --- |\n' >> "$GITHUB_STEP_SUMMARY"
+
+          verify() {
+            local label="$1" url="$2" transfer actual_bytes sha_result
+            if transfer="$(curl --disable --silent --show-error --fail --location \
+              --connect-timeout 12 --max-time 105 --output "$archive" \
+              --write-out 'HTTP %{http_code}, %{time_total} seconds' "$url")"; then
+              actual_bytes="$(stat -c %s -- "$archive")"
+              sha_result="$(sha256sum < "$archive")"
+              if [[ "$actual_bytes" == "$EXPECTED_BYTES" && "${sha_result%% *}" == "$EXPECTED_SHA256" ]]; then
+                printf '%s PASS, %s bytes with matching SHA-256 (%s)\n' "$label" "$actual_bytes" "$transfer"
+                printf '| %s | PASS | %s |\n' "$label" "$transfer" >> "$GITHUB_STEP_SUMMARY"
+                return 0
+              fi
+              printf '%s file mismatch: %s bytes, %s\n' "$label" "$actual_bytes" "$sha_result"
+            fi
+            failures=$((failures + 1))
+            printf '| %s | FAIL | %s |\n' "$label" "${transfer:-No response}" >> "$GITHUB_STEP_SUMMARY"
+          }
+
+          for attempt in {1..5}; do
+            verify "Competition URL $attempt/5" "$RELEASE_URL"
+          done
+          verify 'Website ZIP' "$WEBSITE_URL"
+          test "$failures" -eq 0
