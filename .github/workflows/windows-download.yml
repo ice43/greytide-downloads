@@ -1,0 +1,36 @@
+name: Publish Greytide Windows download
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - name: Download and verify the Windows release
+        shell: bash
+        run: |
+          archive=site/Greytide-Full-Windows-x64.zip
+          curl --fail --location --retry 3 --retry-all-errors --connect-timeout 15 --max-time 300 --output "$archive" \
+            https://github.com/ice43/qimingxing-studio/releases/download/greytide-prologue-v1.0/Greytide-Prologue-Windows-x64.zip
+          echo "e5d3d3253fb4054765a4b6a1d53240e6225775c81d71bcac8efd16852c1d62f9  $archive" | sha256sum --check
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - uses: actions/deploy-pages@v4
+        id: deployment
